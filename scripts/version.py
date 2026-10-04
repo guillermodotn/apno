@@ -63,14 +63,22 @@ def set_version(new_version: str) -> str:
 
 
 def bump_version(bump_type: str = "patch") -> str:
-    """Bump the version number based on the bump type."""
+    """Bump the version number based on the bump type.
+
+    Raises:
+        ValueError: If the current version is not a three-part numeric version.
+    """
     current_version = get_current_version()
     parts = current_version.split(".")
 
-    if len(parts) != 3:
-        return "1.0.0"
-
-    major, minor, patch = map(int, parts)
+    try:
+        if len(parts) != 3:
+            raise ValueError
+        major, minor, patch = (int(part) for part in parts)
+    except ValueError:
+        raise ValueError(
+            f"Cannot bump {current_version!r}: expected a MAJOR.MINOR.PATCH version"
+        ) from None
 
     if bump_type == "major":
         major += 1
