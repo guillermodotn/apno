@@ -1,48 +1,72 @@
+"""Settings screen backed by PreferencesStore with safe controls and backup tools."""
+
+from __future__ import annotations
+
 import os
 
 from kivy.app import App
-from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.properties import BooleanProperty, NumericProperty, StringProperty
+from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.screenmanager import Screen
+from kivy.uix.widget import Widget
 
-from apno.utils.database import get_best_score, load_settings, save_settings
-from apno.utils.export import export_sessions_json
+from apno.domain.training import MAX_HOLD_SECONDS, format_mmss
+from apno.utils.export import (
+    BackupImportError,
+    ExportError,
+    export_sessions_csv,
+    export_sessions_json,
+    find_latest_export_json,
+    import_sessions_json,
+    share_file_android,
+)
+from apno.utils.preferences import prefs
 from apno.utils.toast import show_toast
+from apno.widgets.dialogs import confirm_dialog, manual_pb_dialog
+
+
+class ToggleSwitch(ButtonBehavior, Widget):
+    """Toggle switch using ButtonBehavior so ScrollView drags never flip it."""
+
+    active = BooleanProperty(False)
+    active_color = [0.12, 0.36, 0.62, 1.0]
+
+    def on_release(self):
+        self.active = not self.active
+
 
 Builder.load_string("""
+#:import theme apno.theme.theme
 #:import StyledCard apno.widgets.styled_card.StyledCard
 #:import OutlinedButton apno.widgets.styled_button.OutlinedButton
-#:import RoundedRectangle kivy.graphics.RoundedRectangle
-
 
 <SettingStepper@BoxLayout>:
     orientation: "horizontal"
     size_hint_y: None
-    height: dp(48)
+    height: dp(46)
     padding: 0, dp(4)
-    spacing: dp(12)
+    spacing: dp(10)
     setting_label: ""
     setting_value: 60
     step_value: 15
     min_value: 15
-    max_value: 300
-    accent_color: 0.15, 0.40, 0.65, 1
+    max_value: 480
+    accent_color: 0.12, 0.36, 0.62, 1
     locked: False
 
     Label:
         text: root.setting_label
-        font_size: sp(14)
-        color: (0.6, 0.6, 0.6, 1) if root.locked else (0.2, 0.2, 0.2, 1)
+        font_size: sp(13.5)
+        color: theme.text_muted if root.locked else theme.text_primary
         text_size: self.size
         halign: "left"
         valign: "middle"
-        size_hint_x: 0.45
+        size_hint_x: 0.46
 
     BoxLayout:
-        size_hint_x: 0.55
+        size_hint_x: 0.54
         spacing: dp(8)
-        padding: 0
 
         Button:
             text: "-"
@@ -52,17 +76,18 @@ Builder.load_string("""
             size: dp(36), dp(36)
             pos_hint: {"center_y": 0.5}
             background_normal: ""
-            background_color: (0.96, 0.96, 0.96, 1) if root.locked else (0.92, 0.92, 0.92, 1)
-            color: (0.7, 0.7, 0.7, 1) if root.locked else (0.3, 0.3, 0.3, 1)
-            on_release: root.setting_value = root.setting_value if root.locked else max(root.min_value, root.setting_value - root.step_value)
+            background_color: theme.surface_alt
+            color: theme.text_muted if root.locked else theme.text_primary
+            disabled: root.locked
+            on_release: root.setting_value = max(root.min_value, root.setting_value - root.step_value)
 
         Label:
             text: f"{int(root.setting_value // 60)}:{int(root.setting_value % 60):02d}"
-            font_size: sp(16)
+            font_size: sp(15)
             bold: True
-            color: (0.7, 0.7, 0.7, 1) if root.locked else root.accent_color
+            color: theme.text_muted if root.locked else root.accent_color
             size_hint_x: None
-            width: dp(50)
+            width: dp(54)
             halign: "center"
 
         Button:
@@ -73,36 +98,36 @@ Builder.load_string("""
             size: dp(36), dp(36)
             pos_hint: {"center_y": 0.5}
             background_normal: ""
-            background_color: (0.96, 0.96, 0.96, 1) if root.locked else (0.92, 0.92, 0.92, 1)
-            color: (0.7, 0.7, 0.7, 1) if root.locked else (0.3, 0.3, 0.3, 1)
-            on_release: root.setting_value = root.setting_value if root.locked else min(root.max_value, root.setting_value + root.step_value)
+            background_color: theme.surface_alt
+            color: theme.text_muted if root.locked else theme.text_primary
+            disabled: root.locked
+            on_release: root.setting_value = min(root.max_value, root.setting_value + root.step_value)
 
 
 <RoundsStepper@BoxLayout>:
     orientation: "horizontal"
     size_hint_y: None
-    height: dp(48)
+    height: dp(46)
     padding: 0, dp(4)
-    spacing: dp(12)
+    spacing: dp(10)
     rounds_value: 8
     min_rounds: 4
     max_rounds: 12
-    accent_color: 0.15, 0.40, 0.65, 1
+    accent_color: 0.12, 0.36, 0.62, 1
     locked: False
 
     Label:
         text: "Rounds"
-        font_size: sp(14)
-        color: (0.6, 0.6, 0.6, 1) if root.locked else (0.2, 0.2, 0.2, 1)
+        font_size: sp(13.5)
+        color: theme.text_muted if root.locked else theme.text_primary
         text_size: self.size
         halign: "left"
         valign: "middle"
-        size_hint_x: 0.45
+        size_hint_x: 0.46
 
     BoxLayout:
-        size_hint_x: 0.55
+        size_hint_x: 0.54
         spacing: dp(8)
-        padding: 0
 
         Button:
             text: "-"
@@ -112,17 +137,18 @@ Builder.load_string("""
             size: dp(36), dp(36)
             pos_hint: {"center_y": 0.5}
             background_normal: ""
-            background_color: (0.96, 0.96, 0.96, 1) if root.locked else (0.92, 0.92, 0.92, 1)
-            color: (0.7, 0.7, 0.7, 1) if root.locked else (0.3, 0.3, 0.3, 1)
-            on_release: root.rounds_value = root.rounds_value if root.locked else max(root.min_rounds, root.rounds_value - 1)
+            background_color: theme.surface_alt
+            color: theme.text_muted if root.locked else theme.text_primary
+            disabled: root.locked
+            on_release: root.rounds_value = max(root.min_rounds, root.rounds_value - 1)
 
         Label:
             text: str(int(root.rounds_value))
-            font_size: sp(16)
+            font_size: sp(15)
             bold: True
-            color: (0.7, 0.7, 0.7, 1) if root.locked else root.accent_color
+            color: theme.text_muted if root.locked else root.accent_color
             size_hint_x: None
-            width: dp(50)
+            width: dp(54)
             halign: "center"
 
         Button:
@@ -133,22 +159,23 @@ Builder.load_string("""
             size: dp(36), dp(36)
             pos_hint: {"center_y": 0.5}
             background_normal: ""
-            background_color: (0.96, 0.96, 0.96, 1) if root.locked else (0.92, 0.92, 0.92, 1)
-            color: (0.7, 0.7, 0.7, 1) if root.locked else (0.3, 0.3, 0.3, 1)
-            on_release: root.rounds_value = root.rounds_value if root.locked else min(root.max_rounds, root.rounds_value + 1)
+            background_color: theme.surface_alt
+            color: theme.text_muted if root.locked else theme.text_primary
+            disabled: root.locked
+            on_release: root.rounds_value = min(root.max_rounds, root.rounds_value + 1)
 
 
 <SectionHeader@BoxLayout>:
     orientation: "horizontal"
     size_hint_y: None
-    height: dp(32)
+    height: dp(30)
     spacing: dp(8)
     header_text: ""
-    accent_color: 0.15, 0.40, 0.65, 1
+    accent_color: 0.12, 0.36, 0.62, 1
 
     Widget:
         size_hint: None, None
-        size: dp(4), dp(20)
+        size: dp(4), dp(18)
         pos_hint: {"center_y": 0.5}
         canvas:
             Color:
@@ -160,7 +187,7 @@ Builder.load_string("""
 
     Label:
         text: root.header_text
-        font_size: sp(16)
+        font_size: sp(15)
         bold: True
         color: root.accent_color
         text_size: self.size
@@ -168,37 +195,81 @@ Builder.load_string("""
         valign: "middle"
 
 
-<Divider@Widget>:
+<SettingDivider@Widget>:
     size_hint_y: None
     height: dp(1)
     canvas:
         Color:
-            rgba: 0.9, 0.9, 0.9, 1
+            rgba: theme.divider
         Rectangle:
-            pos: self.x + dp(16), self.y
-            size: self.width - dp(32), self.height
+            pos: self.x + dp(4), self.y
+            size: max(0, self.width - dp(8)), self.height
 
 
-<ToggleSwitch@Widget>:
-    active: False
-    active_color: 0.15, 0.40, 0.65, 1
+<ToggleSwitch>:
     size_hint: None, None
     size: dp(48), dp(28)
     canvas:
-        # Track
         Color:
-            rgba: self.active_color if self.active else [0.75, 0.75, 0.75, 1]
+            rgba: theme.accent if self.active else theme.divider
         RoundedRectangle:
             pos: self.pos
             size: self.size
             radius: [dp(14)]
-        # Knob
         Color:
             rgba: 1, 1, 1, 1
         Ellipse:
             pos: (self.x + self.width - dp(24)) if self.active else (self.x + dp(4)), self.y + dp(4)
             size: dp(20), dp(20)
-    on_touch_down: self.active = not self.active if self.collide_point(*args[1].pos) else self.active
+
+
+<ToggleRow@BoxLayout>:
+    orientation: "horizontal"
+    size_hint_y: None
+    height: dp(46)
+    row_label: ""
+    row_active: False
+
+    Label:
+        text: root.row_label
+        font_size: sp(13.5)
+        color: theme.text_primary
+        text_size: self.size
+        halign: "left"
+        valign: "middle"
+
+    ToggleSwitch:
+        active: root.row_active
+        on_active: root.row_active = self.active
+        pos_hint: {"center_y": 0.5}
+
+
+<CycleRow@BoxLayout>:
+    orientation: "horizontal"
+    size_hint_y: None
+    height: dp(46)
+    row_label: ""
+    row_value: ""
+
+    Label:
+        text: root.row_label
+        font_size: sp(13.5)
+        color: theme.text_primary
+        text_size: self.size
+        halign: "left"
+        valign: "middle"
+
+    Button:
+        text: root.row_value
+        font_size: sp(13)
+        bold: True
+        size_hint: None, None
+        size: dp(92), dp(34)
+        pos_hint: {"center_y": 0.5}
+        background_normal: ""
+        background_color: theme.accent_soft
+        color: theme.accent
+        on_release: root.dispatch("on_cycle")
 
 
 <SettingsScreen>:
@@ -208,466 +279,757 @@ Builder.load_string("""
 
         BoxLayout:
             orientation: "vertical"
-            padding: dp(16)
+            padding: dp(14)
             spacing: dp(12)
             size_hint_y: None
             height: self.minimum_height
 
-            # CO2 Table (internal: o2_screen — fixed hold, decreasing breathe)
+            # Training Profile & Auto-Configure
             SectionHeader:
-                header_text: "CO2 Table"
-                accent_color: 1.0, 0.7, 0.2, 1
+                header_text: "Training Profile"
+                accent_color: theme.accent
 
             StyledCard:
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                padding: dp(16), dp(16), dp(16), dp(8)
-                spacing: 0
-
-                SettingStepper:
-                    setting_label: "Hold Time"
-                    setting_value: root.o2_hold_time
-                    min_value: 30
-                    max_value: 300
-                    step_value: 15
-                    accent_color: 1.0, 0.7, 0.2, 1
-                    locked: root.auto_configure
-                    on_setting_value: root._update_setting("o2_hold_time", self.setting_value)
-
-                Divider:
-
-                SettingStepper:
-                    setting_label: "Initial Breathe"
-                    setting_value: root.o2_initial_breathe
-                    min_value: 30
-                    max_value: 300
-                    step_value: 15
-                    accent_color: 1.0, 0.7, 0.2, 1
-                    locked: root.auto_configure
-                    on_setting_value: root._update_setting("o2_initial_breathe", self.setting_value)
-
-                Divider:
-
-                SettingStepper:
-                    setting_label: "Breathe Decrement"
-                    setting_value: root.o2_breathe_decrement
-                    min_value: 5
-                    max_value: 30
-                    step_value: 5
-                    accent_color: 1.0, 0.7, 0.2, 1
-                    locked: root.auto_configure
-                    on_setting_value: root._update_setting("o2_breathe_decrement", self.setting_value)
-
-                Divider:
-
-                RoundsStepper:
-                    rounds_value: root.o2_rounds
-                    accent_color: 1.0, 0.7, 0.2, 1
-                    locked: root.auto_configure
-                    on_rounds_value: root._update_setting("o2_rounds", self.rounds_value)
-
-                Divider:
-
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(40)
-                    padding: 0
-
-                    Label:
-                        text: root.o2_summary
-                        font_size: sp(13)
-                        color: 0.5, 0.5, 0.5, 1
-                        text_size: self.size
-                        halign: "left"
-                        valign: "middle"
-
-            # O2 Table (internal: co2_screen — increasing hold, fixed breathe)
-            SectionHeader:
-                header_text: "O2 Table"
-                accent_color: 0.25, 0.45, 0.85, 1
-
-            StyledCard:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(16), dp(16), dp(16), dp(8)
-                spacing: 0
-
-                SettingStepper:
-                    setting_label: "Initial Hold"
-                    setting_value: root.co2_initial_hold
-                    min_value: 30
-                    max_value: 180
-                    step_value: 15
-                    accent_color: 0.25, 0.45, 0.85, 1
-                    locked: root.auto_configure
-                    on_setting_value: root._update_setting("co2_initial_hold", self.setting_value)
-
-                Divider:
-
-                SettingStepper:
-                    setting_label: "Hold Increment"
-                    setting_value: root.co2_hold_increment
-                    min_value: 5
-                    max_value: 30
-                    step_value: 5
-                    accent_color: 0.25, 0.45, 0.85, 1
-                    locked: root.auto_configure
-                    on_setting_value: root._update_setting("co2_hold_increment", self.setting_value)
-
-                Divider:
-
-                SettingStepper:
-                    setting_label: "Breathe Time"
-                    setting_value: root.co2_breathe_time
-                    min_value: 60
-                    max_value: 300
-                    step_value: 15
-                    accent_color: 0.25, 0.45, 0.85, 1
-                    locked: root.auto_configure
-                    on_setting_value: root._update_setting("co2_breathe_time", self.setting_value)
-
-                Divider:
-
-                RoundsStepper:
-                    rounds_value: root.co2_rounds
-                    accent_color: 0.25, 0.45, 0.85, 1
-                    locked: root.auto_configure
-                    on_rounds_value: root._update_setting("co2_rounds", self.rounds_value)
-
-                Divider:
-
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(40)
-                    padding: 0
-
-                    Label:
-                        text: root.co2_summary
-                        font_size: sp(13)
-                        color: 0.5, 0.5, 0.5, 1
-                        text_size: self.size
-                        halign: "left"
-                        valign: "middle"
-
-            # General Section
-            SectionHeader:
-                header_text: "General"
-                accent_color: 0.15, 0.40, 0.65, 1
-
-            StyledCard:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(16), dp(12)
-                spacing: 0
+                padding: dp(14), dp(10)
+                spacing: dp(4)
 
                 BoxLayout:
                     orientation: "horizontal"
                     size_hint_y: None
-                    height: dp(56)
+                    height: dp(48)
 
                     BoxLayout:
                         orientation: "vertical"
-                        spacing: dp(2)
 
                         Label:
                             text: "Auto-configure tables"
                             font_size: sp(14)
-                            color: 0.2, 0.2, 0.2, 1
+                            color: theme.text_primary
                             text_size: self.size
                             halign: "left"
                             valign: "bottom"
-                            size_hint_y: 0.5
 
                         Label:
                             text: root.personal_best_text
                             font_size: sp(12)
-                            color: 0.5, 0.5, 0.5, 1
+                            color: theme.text_secondary
                             text_size: self.size
                             halign: "left"
                             valign: "top"
-                            size_hint_y: 0.5
 
                     ToggleSwitch:
                         active: root.auto_configure
-                        on_active: root.auto_configure = self.active
+                        on_active: root.set_bool("auto_configure", self.active)
                         pos_hint: {"center_y": 0.5}
-                        active_color: 0.15, 0.40, 0.65, 1
 
-                Divider:
+                SettingDivider:
 
                 BoxLayout:
                     orientation: "horizontal"
                     size_hint_y: None
-                    height: dp(48)
+                    height: dp(44)
+                    spacing: dp(8)
 
                     Label:
-                        text: "Keep screen on"
-                        font_size: sp(14)
-                        color: 0.2, 0.2, 0.2, 1
+                        text: "Difficulty"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        size_hint_x: 0.34
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    BoxLayout:
+                        size_hint_x: 0.66
+                        spacing: dp(6)
+                        padding: 0, dp(5)
+
+                        Button:
+                            text: "Easy"
+                            font_size: sp(12)
+                            bold: root.difficulty == "easy"
+                            background_normal: ""
+                            background_color: theme.accent if root.difficulty == "easy" else theme.surface_alt
+                            color: (1, 1, 1, 1) if root.difficulty == "easy" else theme.text_secondary
+                            on_release: root.set_difficulty("easy")
+
+                        Button:
+                            text: "Classic"
+                            font_size: sp(12)
+                            bold: root.difficulty == "classic"
+                            background_normal: ""
+                            background_color: theme.accent if root.difficulty == "classic" else theme.surface_alt
+                            color: (1, 1, 1, 1) if root.difficulty == "classic" else theme.text_secondary
+                            on_release: root.set_difficulty("classic")
+
+                        Button:
+                            text: "Hard"
+                            font_size: sp(12)
+                            bold: root.difficulty == "hard"
+                            background_normal: ""
+                            background_color: theme.accent if root.difficulty == "hard" else theme.surface_alt
+                            color: (1, 1, 1, 1) if root.difficulty == "hard" else theme.text_secondary
+                            on_release: root.set_difficulty("hard")
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(44)
+
+                    Label:
+                        text: "Personal Best Override"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    Button:
+                        text: root.manual_pb_label
+                        font_size: sp(12.5)
+                        bold: True
+                        size_hint: None, None
+                        size: dp(96), dp(34)
+                        pos_hint: {"center_y": 0.5}
+                        background_normal: ""
+                        background_color: theme.accent_soft
+                        color: theme.accent
+                        on_release: root.open_manual_pb_dialog()
+
+            # CO2 Table (Fixed Hold, Decreasing Breathe)
+            SectionHeader:
+                header_text: "CO2 Table"
+                accent_color: 0.95, 0.63, 0.16, 1
+
+            StyledCard:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(14), dp(10)
+                spacing: 0
+
+                SettingStepper:
+                    setting_label: "Hold Time"
+                    setting_value: root.co2_hold_time
+                    min_value: 15
+                    max_value: root.max_hold
+                    step_value: 15
+                    accent_color: 0.95, 0.63, 0.16, 1
+                    locked: root.auto_configure
+                    on_setting_value: root.set_int("co2_hold_time", self.setting_value)
+
+                SettingDivider:
+
+                SettingStepper:
+                    setting_label: "Initial Breathe"
+                    setting_value: root.co2_initial_breathe
+                    min_value: 30
+                    max_value: 300
+                    step_value: 15
+                    accent_color: 0.95, 0.63, 0.16, 1
+                    locked: root.auto_configure
+                    on_setting_value: root.set_int("co2_initial_breathe", self.setting_value)
+
+                SettingDivider:
+
+                SettingStepper:
+                    setting_label: "Breathe Decrement"
+                    setting_value: root.co2_breathe_decrement
+                    min_value: 5
+                    max_value: 30
+                    step_value: 5
+                    accent_color: 0.95, 0.63, 0.16, 1
+                    locked: root.auto_configure
+                    on_setting_value: root.set_int("co2_breathe_decrement", self.setting_value)
+
+                SettingDivider:
+
+                RoundsStepper:
+                    rounds_value: root.co2_rounds
+                    accent_color: 0.95, 0.63, 0.16, 1
+                    locked: root.auto_configure
+                    on_rounds_value: root.set_int("co2_rounds", self.rounds_value)
+
+                SettingDivider:
+
+                Label:
+                    text: root.co2_summary
+                    font_size: sp(12.5)
+                    color: theme.text_secondary
+                    size_hint_y: None
+                    height: dp(32)
+                    text_size: self.size
+                    halign: "left"
+                    valign: "middle"
+
+            # O2 Table (Increasing Hold, Fixed Breathe)
+            SectionHeader:
+                header_text: "O2 Table"
+                accent_color: 0.22, 0.49, 0.88, 1
+
+            StyledCard:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(14), dp(10)
+                spacing: 0
+
+                SettingStepper:
+                    setting_label: "Initial Hold"
+                    setting_value: root.o2_initial_hold
+                    min_value: 15
+                    max_value: 300
+                    step_value: 15
+                    accent_color: 0.22, 0.49, 0.88, 1
+                    locked: root.auto_configure
+                    on_setting_value: root.set_int("o2_initial_hold", self.setting_value)
+
+                SettingDivider:
+
+                SettingStepper:
+                    setting_label: "Hold Increment"
+                    setting_value: root.o2_hold_increment
+                    min_value: 5
+                    max_value: 30
+                    step_value: 5
+                    accent_color: 0.22, 0.49, 0.88, 1
+                    locked: root.auto_configure
+                    on_setting_value: root.set_int("o2_hold_increment", self.setting_value)
+
+                SettingDivider:
+
+                SettingStepper:
+                    setting_label: "Breathe Time"
+                    setting_value: root.o2_breathe_time
+                    min_value: 60
+                    max_value: 300
+                    step_value: 15
+                    accent_color: 0.22, 0.49, 0.88, 1
+                    locked: root.auto_configure
+                    on_setting_value: root.set_int("o2_breathe_time", self.setting_value)
+
+                SettingDivider:
+
+                RoundsStepper:
+                    rounds_value: root.o2_rounds
+                    accent_color: 0.22, 0.49, 0.88, 1
+                    locked: root.auto_configure
+                    on_rounds_value: root.set_int("o2_rounds", self.rounds_value)
+
+                SettingDivider:
+
+                Label:
+                    text: root.o2_summary
+                    font_size: sp(12.5)
+                    color: theme.text_secondary
+                    size_hint_y: None
+                    height: dp(32)
+                    text_size: self.size
+                    halign: "left"
+                    valign: "middle"
+
+            # Training Experience
+            SectionHeader:
+                header_text: "Training Experience"
+                accent_color: theme.accent
+
+            StyledCard:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(14), dp(8)
+                spacing: 0
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Night Dive Dark Mode"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
                         text_size: self.size
                         halign: "left"
                         valign: "middle"
 
                     ToggleSwitch:
-                        active: root.keep_screen_on
-                        on_active: root.keep_screen_on = self.active
+                        active: root.dark_mode
+                        on_active: root.set_dark_mode(self.active)
                         pos_hint: {"center_y": 0.5}
-                        active_color: 0.15, 0.40, 0.65, 1
 
-                Divider:
+                SettingDivider:
 
                 BoxLayout:
                     orientation: "horizontal"
                     size_hint_y: None
-                    height: dp(48)
+                    height: dp(46)
 
                     Label:
-                        text: "Sound"
-                        font_size: sp(14)
-                        color: 0.2, 0.2, 0.2, 1
+                        text: "Sound Cues"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
                         text_size: self.size
                         halign: "left"
                         valign: "middle"
 
                     ToggleSwitch:
                         active: root.sound_enabled
-                        on_active: root.sound_enabled = self.active
+                        on_active: root.set_bool("sound_enabled", self.active)
                         pos_hint: {"center_y": 0.5}
-                        active_color: 0.15, 0.40, 0.65, 1
 
-            # Export and Reset Buttons
-            OutlinedButton:
-                text: "Export Data"
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Haptic Vibration"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    ToggleSwitch:
+                        active: root.haptics_enabled
+                        on_active: root.set_bool("haptics_enabled", self.active)
+                        pos_hint: {"center_y": 0.5}
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Keep Screen On"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    ToggleSwitch:
+                        active: root.keep_screen_on
+                        on_active: root.set_bool("keep_screen_on", self.active)
+                        pos_hint: {"center_y": 0.5}
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Blind-Hold Mode Default"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    ToggleSwitch:
+                        active: root.blind_mode_default
+                        on_active: root.set_bool("blind_mode_default", self.active)
+                        pos_hint: {"center_y": 0.5}
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Table 10s-Remaining Cue"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    ToggleSwitch:
+                        active: root.table_10s_cue
+                        on_active: root.set_bool("table_10s_cue", self.active)
+                        pos_hint: {"center_y": 0.5}
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Free Prep Countdown"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    Button:
+                        text: root.prep_label
+                        font_size: sp(12.5)
+                        bold: True
+                        size_hint: None, None
+                        size: dp(84), dp(34)
+                        pos_hint: {"center_y": 0.5}
+                        background_normal: ""
+                        background_color: theme.accent_soft
+                        color: theme.accent
+                        on_release: root.cycle_prep()
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Recovery Breathing"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    Button:
+                        text: root.recovery_label
+                        font_size: sp(12.5)
+                        bold: True
+                        size_hint: None, None
+                        size: dp(84), dp(34)
+                        pos_hint: {"center_y": 0.5}
+                        background_normal: ""
+                        background_color: theme.accent_soft
+                        color: theme.accent
+                        on_release: root.cycle_recovery()
+
+                SettingDivider:
+
+                BoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: dp(46)
+
+                    Label:
+                        text: "Free Hold Milestones"
+                        font_size: sp(13.5)
+                        color: theme.text_primary
+                        text_size: self.size
+                        halign: "left"
+                        valign: "middle"
+
+                    Button:
+                        text: root.milestone_label
+                        font_size: sp(12.5)
+                        bold: True
+                        size_hint: None, None
+                        size: dp(84), dp(34)
+                        pos_hint: {"center_y": 0.5}
+                        background_normal: ""
+                        background_color: theme.accent_soft
+                        color: theme.accent
+                        on_release: root.cycle_milestone()
+
+            # Data & Backup
+            SectionHeader:
+                header_text: "Data & Backup"
+                accent_color: theme.accent
+
+            BoxLayout:
+                orientation: "horizontal"
                 size_hint_y: None
                 height: dp(44)
-                on_release: root.export_data()
+                spacing: dp(10)
+
+                OutlinedButton:
+                    text: "Export JSON"
+                    height: dp(44)
+                    on_release: root.export_json()
+
+                OutlinedButton:
+                    text: "Export CSV"
+                    height: dp(44)
+                    on_release: root.export_csv()
 
             OutlinedButton:
-                text: "Reset to Defaults"
+                text: "Import Latest JSON Backup"
                 size_hint_y: None
                 height: dp(44)
-                on_release: root.reset_defaults()
+                on_release: root.import_backup()
+
+            OutlinedButton:
+                text: "Reset Settings to Defaults"
+                size_hint_y: None
+                height: dp(44)
+                on_release: root.confirm_reset()
+
+            # Safety & About
+            SectionHeader:
+                header_text: "Guide & About"
+                accent_color: theme.accent
+
+            BoxLayout:
+                orientation: "horizontal"
+                size_hint_y: None
+                height: dp(44)
+                spacing: dp(10)
+
+                OutlinedButton:
+                    text: "Safety & Guide"
+                    height: dp(44)
+                    on_release: app.change_screen("onboarding_screen", "Welcome to Apno")
+
+                OutlinedButton:
+                    text: "About Apno"
+                    height: dp(44)
+                    on_release: app.change_screen("about_screen", "About")
 
             Widget:
                 size_hint_y: None
-                height: dp(16)
-""")  # noqa E501
+                height: dp(12)
+""")  # noqa: E501
 
 
 class SettingsScreen(Screen):
-    # O2 Table settings
-    o2_hold_time = NumericProperty(60)  # 1 minute
-    o2_initial_breathe = NumericProperty(120)  # 2 minutes
-    o2_breathe_decrement = NumericProperty(10)  # 10 seconds
-    o2_rounds = NumericProperty(8)
+    """Settings tab synchronized with PreferencesStore."""
 
-    # CO2 Table settings
-    co2_initial_hold = NumericProperty(30)  # 30 seconds
-    co2_hold_increment = NumericProperty(10)  # 10 seconds
-    co2_breathe_time = NumericProperty(120)  # 2 minutes
-    co2_rounds = NumericProperty(6)
+    max_hold = NumericProperty(MAX_HOLD_SECONDS)
 
-    # General settings
+    co2_hold_time = NumericProperty(60)
+    co2_initial_breathe = NumericProperty(120)
+    co2_breathe_decrement = NumericProperty(15)
+    co2_rounds = NumericProperty(8)
+
+    o2_initial_hold = NumericProperty(30)
+    o2_hold_increment = NumericProperty(10)
+    o2_breathe_time = NumericProperty(120)
+    o2_rounds = NumericProperty(6)
+
     auto_configure = BooleanProperty(False)
+    difficulty = StringProperty("classic")
+    dark_mode = BooleanProperty(False)
     keep_screen_on = BooleanProperty(True)
     sound_enabled = BooleanProperty(True)
+    haptics_enabled = BooleanProperty(True)
+    blind_mode_default = BooleanProperty(False)
+    table_10s_cue = BooleanProperty(True)
+
     personal_best_text = StringProperty("No personal best yet")
-
-    # Summaries
-    o2_summary = StringProperty("")
+    manual_pb_label = StringProperty("Auto")
+    prep_label = StringProperty("Off")
+    recovery_label = StringProperty("15s")
+    milestone_label = StringProperty("Off")
     co2_summary = StringProperty("")
-
-    # Setting keys for database persistence
-    _setting_keys = {
-        "o2_hold_time": float,
-        "o2_initial_breathe": float,
-        "o2_breathe_decrement": float,
-        "o2_rounds": float,
-        "co2_initial_hold": float,
-        "co2_hold_increment": float,
-        "co2_breathe_time": float,
-        "co2_rounds": float,
-        "auto_configure": lambda v: v == "True",
-        "keep_screen_on": lambda v: v == "True",
-        "sound_enabled": lambda v: v == "True",
-    }
+    o2_summary = StringProperty("")
 
     def __init__(self, **kwargs):
+        self._syncing = True
         super().__init__(**kwargs)
-        self._loading = True
-        self._load_from_db()
-        self._loading = False
-        self._update_personal_best_text()
-        if self.auto_configure:
-            self._auto_configure_from_best()
-        self._update_summaries()
-        # Apply settings after all screens are created
-        Clock.schedule_once(lambda dt: self._apply_settings(), 0)
+        self._sync_from_prefs()
+        self._syncing = False
+        prefs.add_listener(self._sync_from_prefs)
 
-    def on_enter(self, *args):
-        """Refresh personal best and recalculate if auto-configure is on."""
-        self._update_personal_best_text()
-        if self.auto_configure:
-            self._auto_configure_from_best()
+    def on_enter(self):
+        self._sync_from_prefs()
 
-    def on_leave(self):
-        """Re-apply settings when leaving the settings screen."""
-        self._apply_settings()
+    def _sync_from_prefs(self) -> None:
+        self._syncing = True
+        try:
+            snap = prefs.snapshot()
+            self.co2_hold_time = int(snap["co2_hold_time"])
+            self.co2_initial_breathe = int(snap["co2_initial_breathe"])
+            self.co2_breathe_decrement = int(snap["co2_breathe_decrement"])
+            self.co2_rounds = int(snap["co2_rounds"])
 
-    def on_keep_screen_on(self, instance, value):
-        """Auto-save when keep_screen_on changes."""
-        self._save_to_db()
+            self.o2_initial_hold = int(snap["o2_initial_hold"])
+            self.o2_hold_increment = int(snap["o2_hold_increment"])
+            self.o2_breathe_time = int(snap["o2_breathe_time"])
+            self.o2_rounds = int(snap["o2_rounds"])
 
-    def on_sound_enabled(self, instance, value):
-        """Auto-save when sound_enabled changes."""
-        self._save_to_db()
+            self.auto_configure = bool(snap["auto_configure"])
+            self.difficulty = str(snap["difficulty"])
+            self.dark_mode = str(snap["theme_mode"]) == "dark"
+            self.keep_screen_on = bool(snap["keep_screen_on"])
+            self.sound_enabled = bool(snap["sound_enabled"])
+            self.haptics_enabled = bool(snap["haptics_enabled"])
+            self.blind_mode_default = bool(snap["blind_mode_default"])
+            self.table_10s_cue = bool(snap["table_10s_cue"])
 
-    def on_auto_configure(self, instance, value):
-        """Recalculate table parameters when auto-configure changes."""
-        if value:
-            self._auto_configure_from_best()
-        self._save_to_db()
+            manual_pb = int(snap.get("manual_pb", 0) or 0)
+            self.manual_pb_label = format_mmss(manual_pb) if manual_pb > 0 else "Auto"
 
-    def _update_personal_best_text(self):
-        """Update the personal best display text."""
-        best = get_best_score("free")
-        if best and best > 0:
-            mins, secs = divmod(int(best), 60)
-            self.personal_best_text = f"Based on best: {mins}:{secs:02d}"
-        else:
-            self.personal_best_text = "No personal best yet"
+            pb = prefs.effective_pb()
+            if pb and pb > 0:
+                src = "manual" if manual_pb > 0 else "best hold"
+                self.personal_best_text = (
+                    f"Based on {src}: {format_mmss(pb)} (O2 capped at 80%)"
+                )
+            else:
+                self.personal_best_text = "No personal best yet"
 
-    def _round_to_5(self, value):
-        """Round a value to the nearest 5 seconds."""
-        return max(5, round(value / 5) * 5)
+            prep = int(snap.get("prep_countdown", 0) or 0)
+            self.prep_label = f"{prep}s" if prep > 0 else "Off"
 
-    def _auto_configure_from_best(self):
-        """Calculate O2/CO2 table parameters from personal best hold."""
-        best = get_best_score("free")
-        if not best or best <= 0:
-            return
+            rec = int(snap.get("recovery_duration", 0) or 0)
+            self.recovery_label = f"{rec}s" if rec > 0 else "Off"
 
-        # CO2 Table (internal: o2) — fixed hold at 50%, decreasing breathe
-        self.o2_hold_time = self._round_to_5(best * 0.5)
-        self.o2_initial_breathe = 120  # Standard 2 minutes
-        self.o2_breathe_decrement = 15  # Standard 15s decrement
-        self.o2_rounds = 8
+            ms = int(snap.get("milestone_interval", 0) or 0)
+            self.milestone_label = f"Every {ms}s" if ms > 0 else "Off"
 
-        # O2 Table (internal: co2) — increasing hold from 30%, fixed breathe
-        initial = self._round_to_5(best * 0.3)
-        self.co2_initial_hold = initial
-        self.co2_hold_increment = self._round_to_5((best - initial) / 7)
-        self.co2_breathe_time = 120  # Standard 2 minutes
-        self.co2_rounds = 8
+            self._update_summaries()
+        finally:
+            self._syncing = False
 
-        self._update_summaries()
-        self._apply_settings()
-
-    def _format_time(self, seconds):
-        """Format seconds as M:SS."""
-        mins, secs = divmod(int(seconds), 60)
-        return f"{mins}:{secs:02d}"
-
-    def _update_summaries(self):
-        """Update the training summary text."""
-        # CO2 table summary (internal: o2): fixed hold, decreasing breathe
-        final_breathe = max(
+    def _update_summaries(self) -> None:
+        final_b = max(
             15,
-            self.o2_initial_breathe - (self.o2_rounds - 1) * self.o2_breathe_decrement,
-        )
-        self.o2_summary = (
-            f"{int(self.o2_rounds)} rounds: "
-            f"{self._format_time(self.o2_hold_time)} hold, "
-            f"breathe {self._format_time(self.o2_initial_breathe)} to {self._format_time(final_breathe)}"  # noqa E501
-        )
-
-        # O2 table summary (internal: co2): increasing hold, fixed breathe
-        final_hold = (
-            self.co2_initial_hold + (self.co2_rounds - 1) * self.co2_hold_increment
+            int(self.co2_initial_breathe)
+            - (int(self.co2_rounds) - 1) * int(self.co2_breathe_decrement),
         )
         self.co2_summary = (
-            f"{int(self.co2_rounds)} rounds: hold {self._format_time(self.co2_initial_hold)} to "  # noqa E501
-            f"{self._format_time(final_hold)}, {self._format_time(self.co2_breathe_time)} breathe"  # noqa E501
+            f"{int(self.co2_rounds)} rounds · {format_mmss(self.co2_hold_time)} hold · "
+            f"breathe {format_mmss(self.co2_initial_breathe)} -> {format_mmss(final_b)}"
         )
 
-    def _update_setting(self, attr, value):
-        """Update a training parameter and apply changes."""
-        setattr(self, attr, value)
-        self._update_summaries()
-        self._apply_settings()
+        final_h = int(self.o2_initial_hold) + (int(self.o2_rounds) - 1) * int(
+            self.o2_hold_increment
+        )
+        self.o2_summary = (
+            f"{int(self.o2_rounds)} rounds · hold {format_mmss(self.o2_initial_hold)} "
+            f"-> {format_mmss(final_h)} · {format_mmss(self.o2_breathe_time)} breathe"
+        )
 
-    def export_data(self):
-        """Export all training data to JSON."""
-        filepath = export_sessions_json()
+    def set_int(self, key: str, value) -> None:
+        if self._syncing:
+            return
+        if int(prefs.get(key, 0)) == int(value):
+            return
+        prefs.update(**{key: int(value)})
+
+    def set_bool(self, key: str, value: bool) -> None:
+        if self._syncing:
+            return
+        if bool(prefs.get(key, False)) == bool(value):
+            return
+        prefs.update(**{key: bool(value)})
+
+    def set_difficulty(self, tier: str) -> None:
+        if self._syncing or tier == self.difficulty:
+            return
+        prefs.update(difficulty=tier)
+
+    def set_dark_mode(self, enabled: bool) -> None:
+        if self._syncing:
+            return
+        mode = "dark" if enabled else "light"
+        if prefs.get("theme_mode") == mode:
+            return
+        prefs.update(theme_mode=mode)
+
+    def cycle_prep(self) -> None:
+        opts = [0, 5, 10]
+        cur = int(prefs.get("prep_countdown", 0))
+        nxt = opts[(opts.index(cur) + 1) % len(opts)] if cur in opts else 5
+        prefs.update(prep_countdown=nxt)
+
+    def cycle_recovery(self) -> None:
+        opts = [0, 15, 30]
+        cur = int(prefs.get("recovery_duration", 15))
+        nxt = opts[(opts.index(cur) + 1) % len(opts)] if cur in opts else 15
+        prefs.update(recovery_duration=nxt)
+
+    def cycle_milestone(self) -> None:
+        opts = [0, 30, 60]
+        cur = int(prefs.get("milestone_interval", 0))
+        nxt = opts[(opts.index(cur) + 1) % len(opts)] if cur in opts else 30
+        prefs.update(milestone_interval=nxt)
+
+    def open_manual_pb_dialog(self) -> None:
+        current = int(prefs.get("manual_pb", 0) or 0)
+        manual_pb_dialog(
+            current_pb_seconds=current,
+            on_save=lambda sec: prefs.update(manual_pb=sec),
+        )
+
+    def export_json(self) -> None:
+        try:
+            filepath = export_sessions_json()
+        except ExportError:
+            show_toast("Export failed: could not write file")
+            return
         if not filepath:
             show_toast("No training sessions to export")
             return
+        if not share_file_android(filepath, "application/json"):
+            show_toast(f"Exported {os.path.basename(filepath)}")
 
-        export_dir = "current directory" if os.environ.get("APNO_DEV") else "Downloads"
-        show_toast(f"Data exported to {export_dir}")
-
-    def reset_defaults(self):
-        """Reset all settings to defaults."""
-        self.o2_hold_time = 60
-        self.o2_initial_breathe = 120
-        self.o2_breathe_decrement = 10
-        self.o2_rounds = 8
-        self.co2_initial_hold = 30
-        self.co2_hold_increment = 10
-        self.co2_breathe_time = 120
-        self.co2_rounds = 6
-        self.auto_configure = False
-        self.keep_screen_on = True
-        self.sound_enabled = True
-        self._update_summaries()
-        self._apply_settings()
-
-    def _load_from_db(self):
-        """Load saved settings from the database."""
+    def export_csv(self) -> None:
         try:
-            saved = load_settings()
-            for key, converter in self._setting_keys.items():
-                if key in saved:
-                    setattr(self, key, converter(saved[key]))
-        except Exception:
-            pass  # Use defaults if loading fails
-
-    def _save_to_db(self):
-        """Save current settings to the database."""
-        if self._loading:
+            filepath = export_sessions_csv()
+        except ExportError:
+            show_toast("CSV export failed")
             return
-        try:
-            settings = {key: str(getattr(self, key)) for key in self._setting_keys}
-            save_settings(settings)
-        except Exception:
-            pass  # Silently fail on save errors
+        if not filepath:
+            show_toast("No training sessions to export")
+            return
+        if not share_file_android(filepath, "text/csv"):
+            show_toast(f"Exported {os.path.basename(filepath)}")
 
-    def _apply_settings(self):
-        """Apply settings to the training screens and persist to database."""
-        self._save_to_db()
-
-        app = App.get_running_app()
-        if not app or not app.root:
+    def import_backup(self) -> None:
+        latest = find_latest_export_json()
+        if not latest:
+            show_toast("No apno_export_*.json file found in export folder")
             return
 
-        try:
-            screen_manager = app.root.ids.screen_manager
+        def _do_import():
+            try:
+                res = import_sessions_json(latest, mode="merge")
+            except BackupImportError as exc:
+                show_toast(str(exc))
+                return
+            app = App.get_running_app()
+            if app and app._screen_manager():
+                app._screen_manager().get_screen("history_screen").mark_dirty()
+            show_toast(
+                f"Imported {res['imported']} sessions "
+                f"({res['skipped']} duplicates skipped)"
+            )
 
-            # Apply O2 settings
-            o2_screen = screen_manager.get_screen("o2_screen")
-            o2_screen.hold_time = int(self.o2_hold_time)
-            o2_screen.initial_breathe_time = int(self.o2_initial_breathe)
-            o2_screen.breathe_decrement = int(self.o2_breathe_decrement)
-            o2_screen.total_rounds = int(self.o2_rounds)
+        confirm_dialog(
+            title="Import Backup?",
+            message=(
+                f"Merge sessions from {os.path.basename(latest)}? "
+                "Existing sessions are preserved."
+            ),
+            confirm_text="Import",
+            on_confirm=_do_import,
+        )
 
-            # Apply CO2 settings
-            co2_screen = screen_manager.get_screen("co2_screen")
-            co2_screen.initial_hold_time = int(self.co2_initial_hold)
-            co2_screen.hold_increment = int(self.co2_hold_increment)
-            co2_screen.breathe_time = int(self.co2_breathe_time)
-            co2_screen.total_rounds = int(self.co2_rounds)
-        except Exception:
-            pass  # Settings will apply when screens are available
+    def confirm_reset(self) -> None:
+        confirm_dialog(
+            title="Reset Settings?",
+            message=(
+                "Restore all training table parameters and preferences to defaults?"
+            ),
+            confirm_text="Reset",
+            destructive=True,
+            on_confirm=self.reset_defaults,
+        )
+
+    def reset_defaults(self) -> None:
+        prefs.reset_defaults()
+        show_toast("Settings reset to defaults")
