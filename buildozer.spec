@@ -17,6 +17,7 @@ source.include_exts = py,png,jpg,jpeg,svg,ttf,kv,json,wav
 
 # Source files to exclude
 source.exclude_exts = spec
+source.exclude_patterns = apno_export_*.json,apno_export_*.csv,TODO.md
 
 # Directories to exclude
 source.exclude_dirs = tests,.github,.venv,.venv-screenshots,build,dist,__pycache__,.git,.ruff_cache,.buildozer,.buildozer-cache,bin,scripts,site,screenshots
@@ -33,8 +34,10 @@ orientation = portrait
 # Enable fullscreen (hides Android status bar)
 fullscreen = 1
 
-# Permissions required by the app
-# android.permissions = INTERNET
+# Permissions required by the app.
+# VIBRATE powers subtle eyes-closed haptic cues during dry static holds.
+# No storage permission is needed: export writes to getExternalFilesDir().
+android.permissions = VIBRATE
 
 # Android API to use for the build
 android.api = 36

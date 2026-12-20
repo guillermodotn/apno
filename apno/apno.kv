@@ -1,22 +1,29 @@
 #:kivy 2.3.0
 
+#:import theme apno.theme.theme
 #:import AppBar apno.widgets.app_bar.AppBar
-#:import NavDrawerContainer apno.widgets.nav_drawer.NavDrawerContainer
+#:import BottomNavBar apno.widgets.bottom_nav.BottomNavBar
 
 #:import AboutScreen apno.screens.about_screen.AboutScreen
-#:import CO2Screen apno.screens.co2_screen.CO2Screen
+#:import BreatheScreen apno.screens.breathe_screen.BreatheScreen
+#:import CO2TableScreen apno.screens.table_screen.CO2TableScreen
+#:import ContractionTableScreen apno.screens.contraction_table_screen.ContractionTableScreen
+#:import CustomTableScreen apno.screens.table_screen.CustomTableScreen
+#:import CustomTablesScreen apno.screens.custom_tables_screen.CustomTablesScreen
 #:import FreeScreen apno.screens.free_screen.FreeScreen
 #:import HistoryScreen apno.screens.history_screen.HistoryScreen
 #:import HomeScreen apno.screens.home_screen.HomeScreen
-#:import O2Screen apno.screens.o2_screen.O2Screen
+#:import O2TableScreen apno.screens.table_screen.O2TableScreen
+#:import OnboardingScreen apno.screens.onboarding_screen.OnboardingScreen
 #:import SessionDetailScreen apno.screens.session_detail_screen.SessionDetailScreen
 #:import SettingsScreen apno.screens.settings_screen.SettingsScreen
+#:import StatsScreen apno.screens.stats_screen.StatsScreen
 
 
 FloatLayout:
     canvas.before:
         Color:
-            rgba: 0.98, 0.98, 0.98, 1
+            rgba: theme.bg
         Rectangle:
             pos: self.pos
             size: self.size
@@ -35,28 +42,44 @@ FloatLayout:
             HomeScreen:
                 name: "home"
 
-            O2Screen:
-                name: "o2_screen"
-
-            CO2Screen:
-                name: "co2_screen"
-
-            FreeScreen:
-                name: "free_screen"
-
-            SettingsScreen:
-                name: "settings_screen"
-
-            AboutScreen:
-                name: "about_screen"
+            StatsScreen:
+                name: "stats_screen"
 
             HistoryScreen:
                 name: "history_screen"
 
+            SettingsScreen:
+                name: "settings_screen"
+
+            FreeScreen:
+                name: "free_screen"
+
+            CO2TableScreen:
+                name: "co2_table"
+
+            O2TableScreen:
+                name: "o2_table"
+
+            CustomTableScreen:
+                name: "custom_table"
+
+            ContractionTableScreen:
+                name: "contraction_table"
+
+            BreatheScreen:
+                name: "breathe_screen"
+
+            CustomTablesScreen:
+                name: "custom_tables"
+
             SessionDetailScreen:
                 name: "session_detail"
 
-    NavDrawerContainer:
-        id: nav_drawer
-        pos: root.pos
-        size: root.size
+            AboutScreen:
+                name: "about_screen"
+
+            OnboardingScreen:
+                name: "onboarding_screen"
+
+        BottomNavBar:
+            id: bottom_nav
