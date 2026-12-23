@@ -5,8 +5,8 @@
     <h1>Apno</h1>
     <p class="hero-tagline">Train your breath. Expand your limits.</p>
     <p class="hero-description">
-      A free, open-source apnea training app for freedivers, spearfishers,
-      and anyone looking to improve their breath-hold capacity.
+      A free, open-source, 100% offline apnea trainer and logbook for freedivers,
+      spearfishers, and anyone building calm breath-hold capacity.
     </p>
     <div class="hero-actions">
       <a href="{{ .Site.Params.playStoreURL }}" class="btn btn-primary" target="_blank" rel="noopener">
@@ -20,24 +20,39 @@
 </section>
 
 <section class="features">
-  <h2>Training Programs</h2>
+  <h2>Training Protocols &amp; Analytics</h2>
   <div class="feature-grid">
-    <div class="feature-card">
-      <h3>O2 Tables</h3>
-      <p>Fixed hold time with decreasing rest periods. Trains your body to perform with less oxygen.</p>
-    </div>
-    <div class="feature-card">
+    <div class="feature-card card-co2">
       <h3>CO2 Tables</h3>
-      <p>Increasing hold time with fixed rest periods. Builds tolerance to carbon dioxide buildup.</p>
+      <p>Fixed hold time with decreasing rest periods to build tolerance to rising CO2. Auto-configured across Easy, Classic, and Hard tiers with schedule preview, +15s rest, and Skip Breathe.</p>
     </div>
-    <div class="feature-card">
-      <h3>Free Training</h3>
-      <p>Open-ended breath holds at your own pace. A simple timer with contraction tracking.</p>
+    <div class="feature-card card-o2">
+      <h3>O2 Tables</h3>
+      <p>Increasing hold times with fixed recovery to train low-oxygen adaptation — safely capped at 80% of your personal best with per-round contraction logging.</p>
     </div>
-    <div class="feature-card">
-      <h3>Progress Tracking</h3>
-      <p>Session history with a heatmap calendar. See your training consistency at a glance.</p>
+    <div class="feature-card card-free">
+      <h3>Free Hold &amp; Blind Mode</h3>
+      <p>Static breath-hold timer with one-tap contraction logging, Blind-Hold mode to prevent clock-watching, optional prep countdown, milestone cues, and recovery hook-breath prompts.</p>
     </div>
+    <div class="feature-card card-wonka">
+      <h3>Wonka &amp; No-Contraction Tables</h3>
+      <p>Modern contraction-driven training: hold past your first contraction with short recovery (Wonka) or end each round comfortably at your first urge (NC).</p>
+    </div>
+    <div class="feature-card card-breathe">
+      <h3>Breathe-Up Pacer &amp; Custom Tables</h3>
+      <p>Calm animated breathing orb (4:8 Relax, 4-4-4-4 Box, 5:5 Coherent, Tidal) plus built-in Warm-Up, Box, Pyramid &amp; One-Breath presets and a custom table builder.</p>
+    </div>
+    <div class="feature-card card-progress">
+      <h3>Progress &amp; Phase Analytics</h3>
+      <p>Interactive 2-month heatmap, all-mode personal bests, Free Hold progression with rolling trend line, Easy vs. Struggle phase breakdown, notes &amp; ratings, and JSON/CSV backup.</p>
+    </div>
+  </div>
+
+  <div class="highlights-strip">
+    <span>Night Dive Dark Mode</span>
+    <span>Sonar Tones &amp; Haptics</span>
+    <span>100% Offline &amp; Private</span>
+    <span>Dry-Land Safety Guide</span>
   </div>
 </section>
 
@@ -45,19 +60,25 @@
   <h2>Screenshots</h2>
   <div class="screenshot-gallery">
     <figure>
-      <img src="{{ "screenshots/home_2.png" | relURL }}" alt="Home screen with training heatmap" loading="lazy">
+      <img src="{{ "screenshots/home.png" | relURL }}" alt="Train tab with 4-family practice heatmap" loading="lazy">
     </figure>
     <figure>
-      <img src="{{ "screenshots/o2_2.png" | relURL }}" alt="O2 table training in progress" loading="lazy">
+      <img src="{{ "screenshots/home_dark.png" | relURL }}" alt="Night Dive dark mode on the Train tab" loading="lazy">
     </figure>
     <figure>
-      <img src="{{ "screenshots/co2_2.png" | relURL }}" alt="CO2 table training in progress" loading="lazy">
+      <img src="{{ "screenshots/stats.png" | relURL }}" alt="Progress analytics with Free Hold trend chart" loading="lazy">
     </figure>
     <figure>
-      <img src="{{ "screenshots/free_2.png" | relURL }}" alt="Free training with active hold" loading="lazy">
+      <img src="{{ "screenshots/free.png" | relURL }}" alt="Free Hold timer with contraction tracking" loading="lazy">
     </figure>
     <figure>
-      <img src="{{ "screenshots/history_1.png" | relURL }}" alt="Training session history" loading="lazy">
+      <img src="{{ "screenshots/co2.png" | relURL }}" alt="CO2 Table hold phase with Up Next indicator" loading="lazy">
+    </figure>
+    <figure>
+      <img src="{{ "screenshots/wonka.png" | relURL }}" alt="Wonka and No-Contraction table setup" loading="lazy">
+    </figure>
+    <figure>
+      <img src="{{ "screenshots/history.png" | relURL }}" alt="Filterable training logbook with ratings and notes" loading="lazy">
     </figure>
   </div>
 </section>

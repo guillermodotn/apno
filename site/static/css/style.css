@@ -7,9 +7,11 @@
   --color-accent: #2666a6;
   --color-accent-hover: #1d5490;
   --color-accent-light: #eaf2fa;
-  --color-o2: #4073d9;
-  --color-co2: #ffb333;
-  --color-free: #6666cc;
+  --color-o2: #387de0;
+  --color-co2: #e69517;
+  --color-free: #7861d9;
+  --color-wonka: #e35e47;
+  --color-breathe: #21a89e;
   --color-shadow: rgba(0, 0, 0, 0.08);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "SF Mono", "Fira Code", "Fira Mono", monospace;
@@ -214,10 +216,29 @@ main {
   font-size: 0.875rem;
 }
 
-.feature-card:nth-child(1) h3 { color: var(--color-o2); }
-.feature-card:nth-child(2) h3 { color: var(--color-co2); }
-.feature-card:nth-child(3) h3 { color: var(--color-free); }
-.feature-card:nth-child(4) h3 { color: var(--color-accent); }
+.card-co2 h3 { color: var(--color-co2); }
+.card-o2 h3 { color: var(--color-o2); }
+.card-free h3 { color: var(--color-free); }
+.card-wonka h3 { color: var(--color-wonka); }
+.card-breathe h3 { color: var(--color-breathe); }
+.card-progress h3 { color: var(--color-accent); }
+
+.highlights-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  margin-top: 1.5rem;
+}
+
+.highlights-strip span {
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+}
 
 /* Screenshots */
 .screenshots {

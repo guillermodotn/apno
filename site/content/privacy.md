@@ -3,7 +3,7 @@ title: "Privacy Policy"
 description: "Privacy policy for the Apno app"
 ---
 
-**Last updated:** March 2026
+**Last updated:** December 2026
 
 ## Overview
 
@@ -11,7 +11,7 @@ Apno is a free, open-source apnea training app. Your privacy is important and th
 
 ## Data Collection
 
-Apno does **not** collect, transmit, or share any personal data. All training data (session history, settings, and preferences) is stored locally on your device in a SQLite database.
+Apno does **not** collect, transmit, or share any personal data. All training data (session history, contractions, custom tables, notes, and settings) is stored locally on your device in a SQLite database. Optional JSON and CSV backups are written locally to app storage and are only shared when you explicitly choose to share them.
 
 ## Network Access
 

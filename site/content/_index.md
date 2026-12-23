@@ -1,4 +1,4 @@
 ---
-title: "Apno - Free Apnea Training App for Freedivers"
-description: "A free, open-source apnea training app with O2 tables, CO2 tables, and free training. Track your progress, set personal bests, and train safely."
+title: "Apno - Free Apnea & Breath-Hold Training App for Freedivers"
+description: "Train dry static apnea safely with CO2, O2, Wonka, No-Contraction & custom tables, Free Hold with Blind Mode, Guided Breathe-Up pacer, Night Dive dark mode, and contraction phase analytics."
 ---
