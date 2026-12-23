@@ -7,6 +7,7 @@ from kivy.lang import Builder
 from kivy.properties import NumericProperty, StringProperty
 from kivy.uix.screenmanager import Screen
 
+from apno.domain.training import parse_pb_text
 from apno.utils.icons import icon
 from apno.utils.preferences import prefs
 
@@ -199,22 +200,6 @@ _STEPS = [
         "Start Training",
     ),
 ]
-
-
-def parse_pb_text(raw: str) -> int:
-    """Parse 'M:SS' or seconds text into clamped seconds, or 0 if blank/invalid."""
-    text = (raw or "").strip()
-    if not text:
-        return 0
-    try:
-        if ":" in text:
-            mins, secs = text.split(":", 1)
-            total = int(mins) * 60 + int(secs)
-        else:
-            total = int(float(text))
-    except ValueError:
-        return 0
-    return max(20, min(600, total))
 
 
 class OnboardingScreen(Screen):

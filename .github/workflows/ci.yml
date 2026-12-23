@@ -63,6 +63,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Run tests
-        # Install the project so the tests exercise the real Kivy modules
-        # instead of the stub conftest falls back to.
-        run: uv run --env-file .env.development --group test pytest tests/
+        # Unit tests exercise pure domain, database, and export modules without
+        # requiring an X display or OpenGL window.
+        run: uv run --group test pytest tests/

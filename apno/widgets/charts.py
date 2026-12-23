@@ -10,21 +10,12 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
-from apno.domain.training import TRAINING_TYPES, format_mmss
+from apno.domain.training import (
+    TRAINING_TYPES,
+    compute_rolling_average,
+    format_mmss,
+)
 from apno.theme import theme
-
-
-def compute_rolling_average(values: list[float], window: int = 3) -> list[float]:
-    """Compute a trailing rolling average for trend-line rendering."""
-    if not values:
-        return []
-    w = max(1, int(window))
-    result: list[float] = []
-    for i in range(len(values)):
-        start = max(0, i - w + 1)
-        slice_vals = values[start : i + 1]
-        result.append(sum(slice_vals) / len(slice_vals))
-    return result
 
 
 class LineProgressionChart(BoxLayout):

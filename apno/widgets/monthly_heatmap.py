@@ -20,37 +20,20 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
-from apno.domain.training import TRAINING_TYPES, calculate_streaks
+from apno.domain.training import (
+    TRAINING_TYPES,
+    calculate_streaks,
+    resolve_heatmap_families,
+)
 from apno.theme import theme
 from apno.utils.database import get_training_types_by_date
 
-# Group individual training types into 4 clear physiological families for the
-# heatmap so the 4-chip legend matches every rendered color.
-# Wonka is an advanced CO2 table, so it shares CO2's amber family here while
-# remaining distinct in History and Session Details.
-HEATMAP_FAMILY: dict[str, str] = {
-    "co2": "co2",
-    "wonka": "co2",
-    "o2": "o2",
-    "free": "free",
-    "nc": "other",
-    "custom": "other",
-}
-
-HEATMAP_FAMILY_ORDER = ("co2", "o2", "free", "other")
-
-HEATMAP_FAMILY_COLORS: dict[str, list[float]] = {
+_FAMILY_COLORS: dict[str, list[float]] = {
     "co2": list(TRAINING_TYPES["co2"]["color"]),
     "o2": list(TRAINING_TYPES["o2"]["color"]),
     "free": list(TRAINING_TYPES["free"]["color"]),
     "other": list(TRAINING_TYPES["nc"]["color"]),
 }
-
-
-def resolve_heatmap_families(training_types: set[str]) -> list[str]:
-    """Map a day's training types into ordered, deduplicated heatmap families."""
-    families = {HEATMAP_FAMILY.get(t, "other") for t in training_types}
-    return [f for f in HEATMAP_FAMILY_ORDER if f in families]
 
 
 Builder.load_string("""
@@ -345,7 +328,7 @@ class MonthGrid(BoxLayout):
                 square = DaySquare(bg_color=list(theme.heatmap_future), day_num=day)
             elif types_today:
                 families = resolve_heatmap_families(types_today)
-                day_colors = [HEATMAP_FAMILY_COLORS[f] for f in families]
+                day_colors = [_FAMILY_COLORS[f] for f in families]
                 square = DaySquare(
                     colors=day_colors,
                     bg_color=day_colors[0],

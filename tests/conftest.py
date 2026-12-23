@@ -2,10 +2,14 @@
 
 import importlib.util
 import logging
+import os
 import sys
 from types import ModuleType
 
 import pytest
+
+# Prevent Kivy from intercepting pytest CLI flags if any test imports it.
+os.environ.setdefault("KIVY_NO_ARGS", "1")
 
 
 def _install_kivy_stub() -> None:

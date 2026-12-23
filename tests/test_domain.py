@@ -121,7 +121,7 @@ class TestStreaksAndPhases:
 
 class TestPolishHelpers:
     def test_heatmap_groups_wonka_with_co2_and_preserves_multi_family_days(self):
-        from apno.widgets.monthly_heatmap import resolve_heatmap_families
+        from apno.domain.training import resolve_heatmap_families
 
         assert resolve_heatmap_families({"wonka"}) == ["co2"]
         assert resolve_heatmap_families({"co2", "wonka"}) == ["co2"]
@@ -134,7 +134,7 @@ class TestPolishHelpers:
         ]
 
     def test_rolling_average_trend_line(self):
-        from apno.widgets.charts import compute_rolling_average
+        from apno.domain.training import compute_rolling_average
 
         assert compute_rolling_average([]) == []
         assert compute_rolling_average([60.0, 90.0, 120.0, 150.0], window=3) == [
@@ -145,7 +145,7 @@ class TestPolishHelpers:
         ]
 
     def test_onboarding_pb_parser(self):
-        from apno.screens.onboarding_screen import parse_pb_text
+        from apno.domain.training import parse_pb_text
 
         assert parse_pb_text("") == 0
         assert parse_pb_text("invalid") == 0

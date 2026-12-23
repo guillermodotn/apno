@@ -420,3 +420,52 @@ def compute_progression_hint(recent_sessions: list[dict[str, Any]]) -> str | Non
                 )
 
     return None
+
+
+# Heatmap physiological families: Wonka is an advanced CO2 table, so it shares
+# CO2's amber family in the 4-chip heatmap while remaining distinct in History.
+HEATMAP_FAMILY: dict[str, str] = {
+    "co2": "co2",
+    "wonka": "co2",
+    "o2": "o2",
+    "free": "free",
+    "nc": "other",
+    "custom": "other",
+}
+
+HEATMAP_FAMILY_ORDER = ("co2", "o2", "free", "other")
+
+
+def resolve_heatmap_families(training_types: set[str]) -> list[str]:
+    """Map a day's training types into ordered, deduplicated heatmap families."""
+    families = {HEATMAP_FAMILY.get(t, "other") for t in training_types}
+    return [f for f in HEATMAP_FAMILY_ORDER if f in families]
+
+
+def compute_rolling_average(values: list[float], window: int = 3) -> list[float]:
+    """Compute a trailing rolling average for trend-line rendering."""
+    if not values:
+        return []
+    w = max(1, int(window))
+    result: list[float] = []
+    for i in range(len(values)):
+        start = max(0, i - w + 1)
+        slice_vals = values[start : i + 1]
+        result.append(sum(slice_vals) / len(slice_vals))
+    return result
+
+
+def parse_pb_text(raw: str) -> int:
+    """Parse 'M:SS' or seconds text into clamped seconds, or 0 if blank/invalid."""
+    text = (raw or "").strip()
+    if not text:
+        return 0
+    try:
+        if ":" in text:
+            mins, secs = text.split(":", 1)
+            total = int(mins) * 60 + int(secs)
+        else:
+            total = int(float(text))
+    except ValueError:
+        return 0
+    return max(20, min(600, total))
