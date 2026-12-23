@@ -11,11 +11,14 @@ A cross-platform apnea and breath-holding training app built with Python and Kiv
 
 ## Features
 
-- **O2 Tables** - Fixed hold time with decreasing rest periods to improve oxygen efficiency
-- **CO2 Tables** - Increasing hold time with fixed rest periods to build CO2 tolerance
-- **Free Training** - Practice breath holds at your own pace with a simple timer
-- **Customizable Settings** - Adjust hold times, rest periods, and number of rounds
-- **Visual Progress** - Animated progress circle with phase-based color feedback
+- **CO2 Tables** - Fixed hold time with decreasing rest periods to build CO2 tolerance
+- **O2 Tables** - Increasing hold time with fixed rest periods (safely capped at 80% PB) to build hypoxia tolerance
+- **Free Hold** - Static timer with contraction logging, Blind-Hold mode, optional prep countdown, milestones, and recovery breathing
+- **Contraction Tables** - Wonka and No-Contraction (NC) tables driven directly by your body's first contraction
+- **Guided Breathe-Up Pacer** - Animated breathing orb (4:8 Relax, 4-4-4-4 Box, 5:5 Coherent, Tidal)
+- **Custom Tables & Presets** - Warm-Up, Box, Pyramid, One-Breath presets plus a custom table builder
+- **Progress & Phase Analytics** - All-mode Personal Bests, interactive heatmap, hold progression chart, and Easy vs. Struggle phase analysis
+- **Night Dive Dark Mode & Haptics** - Eyes-closed, low-glare training experience with JSON/CSV export & backup restore
 
 ## Development
 
@@ -53,12 +56,18 @@ uv run ruff check .
 uv run ruff format .
 ```
 
+### Tests
+
+```bash
+uv run --group test pytest
+```
+
 ### Versioning
 
 The single source of truth for the app version is `apno/__init__.py`:
 
 ```python
-__version__ = "0.2.0"
+__version__ = "0.3.1"
 ```
 
 The version script updates all files that reference it (`apno/__init__.py`,
