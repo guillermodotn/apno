@@ -3,7 +3,7 @@ title: "Changelog"
 description: "Release history for Apno"
 ---
 
-## Unreleased
+## v1.0.0
 
 ### Features
 

@@ -8,9 +8,10 @@ on:
       track:
         description: "Release track"
         required: true
-        default: "beta"
+        default: "alpha"
         type: choice
         options:
+          - internal
           - alpha
           - beta
           - production
@@ -23,8 +24,40 @@ env:
   PACKAGE_NAME: ${{ secrets.PACKAGE_NAME || 'io.github.guillermodotn.apno' }}
 
 jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - name: Lint and format check
+        run: |
+          uvx ruff check --output-format=github .
+          uvx ruff format --check .
+
+      - name: Run unit tests
+        run: uv run --group test pytest tests/
+
+      - name: Verify release tag matches app version
+        if: github.event_name == 'release'
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          APP_VERSION="$(uv run python scripts/version.py get)"
+          if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
+            echo "Release tag ($GITHUB_REF_NAME) does not match app version ($APP_VERSION)"
+            exit 1
+          fi
+
   build-and-deploy:
     name: Build and Deploy
+    needs: verify
     runs-on: ubuntu-latest
     environment: play-console
 
@@ -33,10 +66,16 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_ALIAS" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "Missing required Android signing secrets in play-console environment"
+            exit 1
           fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
 
       - name: Cache Buildozer global
         uses: actions/cache@v6
@@ -48,16 +87,20 @@ jobs:
 
       - name: Build AAB
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          P4A_RELEASE_KEYSTORE: /app/release.keystore
+          P4A_RELEASE_KEYALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUILDOZER_WARN_ON_ROOT: "0"
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/app" \
             -v "$HOME/.buildozer:/home/user/.buildozer" \
-            -e P4A_RELEASE_KEYSTORE=/app/release.keystore \
-            -e P4A_RELEASE_KEYALIAS=${{ secrets.ANDROID_KEYSTORE_ALIAS }} \
-            -e P4A_RELEASE_KEYSTORE_PASSWD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }} \
-            -e P4A_RELEASE_KEYALIAS_PASSWD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }} \
-            -e BUILDOZER_WARN_ON_ROOT=0 \
+            -e P4A_RELEASE_KEYSTORE \
+            -e P4A_RELEASE_KEYALIAS \
+            -e P4A_RELEASE_KEYSTORE_PASSWD \
+            -e P4A_RELEASE_KEYALIAS_PASSWD \
+            -e BUILDOZER_WARN_ON_ROOT \
             -w /app \
             kivy/buildozer:latest \
             android release
@@ -75,9 +118,9 @@ jobs:
           if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
             TRACK="${{ github.event.inputs.track }}"
           else
-            TRACK="beta"
+            TRACK="alpha"
           fi
-          echo "track=$TRACK" >> $GITHUB_OUTPUT
+          echo "track=$TRACK" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to Google Play
         uses: r0adkll/upload-google-play@v1

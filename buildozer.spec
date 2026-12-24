@@ -20,10 +20,10 @@ source.exclude_exts = spec
 source.exclude_patterns = apno_export_*.json,apno_export_*.csv,TODO.md
 
 # Directories to exclude
-source.exclude_dirs = tests,.github,.venv,.venv-screenshots,build,dist,__pycache__,.git,.ruff_cache,.buildozer,.buildozer-cache,bin,scripts,site,screenshots
+source.exclude_dirs = tests,.github,.venv,.venv-screenshots,.vscode,.pytest_cache,build,dist,__pycache__,.git,.ruff_cache,.buildozer,.buildozer-cache,bin,scripts,site,screenshots
 
 # Application versioning
-version = 0.3.1
+version = 1.0.0
 
 # Application requirements (comma-separated)
 requirements = hostpython3==3.14.2,python3==3.14.2,kivy==2.3.1,pillow,charset_normalizer==3.3.2
