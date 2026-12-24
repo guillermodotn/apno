@@ -85,23 +85,56 @@ jobs:
           restore-keys: |
             buildozer-global-${{ runner.os }}-
 
+      - name: Prepare Android SDK
+        # Buildozer normalizes pre-release build-tools (e.g. 38.0.0-rc2 -> 38.0.0rc2)
+        # which sdkmanager rejects, leaving build-tools/aidl missing on fresh caches.
+        # Pre-seed a stable build-tools & platform matching buildozer.spec.
+        run: |
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          API_LEVEL="$(grep '^android.api' buildozer.spec | head -1 | tr -d ' ' | cut -d= -f2)"
+
+          if [ ! -f "$SDK_DIR/tools/bin/sdkmanager" ]; then
+            SRC_TOOLS="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest"
+            rm -rf "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
+            mkdir -p "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools/bin"
+            if [ -d "$SRC_TOOLS" ]; then
+              cp -a "$SRC_TOOLS" "$SDK_DIR/cmdline-tools/latest"
+            else
+              TOOLS_ZIP="$(mktemp)"
+              curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TOOLS_ZIP"
+              unzip -qo "$TOOLS_ZIP" -d "$SDK_DIR/cmdline-tools"
+              mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+              rm -f "$TOOLS_ZIP"
+            fi
+            cp -a "$SDK_DIR/cmdline-tools/latest/bin/"* "$SDK_DIR/tools/bin/"
+            cp -a "$SDK_DIR/cmdline-tools/latest/lib" "$SDK_DIR/tools/"
+          fi
+
+          SDKMANAGER="$SDK_DIR/tools/bin/sdkmanager"
+          if [ ! -d "$SDK_DIR/build-tools/${API_LEVEL}.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-${API_LEVEL}" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" \
+              "platform-tools" \
+              "platforms;android-${API_LEVEL}" \
+              "build-tools;${API_LEVEL}.0.0"
+          fi
+
       - name: Build AAB
         env:
-          P4A_RELEASE_KEYSTORE: /app/release.keystore
+          P4A_RELEASE_KEYSTORE: /home/user/hostcwd/release.keystore
           P4A_RELEASE_KEYALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           BUILDOZER_WARN_ON_ROOT: "0"
         run: |
           docker run --rm \
-            -v "${{ github.workspace }}:/app" \
+            -v "${{ github.workspace }}:/home/user/hostcwd" \
             -v "$HOME/.buildozer:/home/user/.buildozer" \
             -e P4A_RELEASE_KEYSTORE \
             -e P4A_RELEASE_KEYALIAS \
             -e P4A_RELEASE_KEYSTORE_PASSWD \
             -e P4A_RELEASE_KEYALIAS_PASSWD \
             -e BUILDOZER_WARN_ON_ROOT \
-            -w /app \
             kivy/buildozer:latest \
             android release
 
