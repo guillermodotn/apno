@@ -15,13 +15,13 @@ description: "Release history for Apno"
 - **Progress & Phase Analytics**: all-mode Personal Bests, current & longest streaks, 7d/30d/all-time apnea volume, Free Hold progression chart with rolling trend line, Easy Phase vs. Struggle Phase chart, and smart progression hints
 - **Eyes-Closed Ergonomics**: Blind-Hold mode, subtle Android haptic vibrations, quick sound mute toggle, tap ripple feedback on contractions, optional prep countdown, hold milestone cues, and recovery hook-breath prompts
 - **Enhanced Table Controls**: round-by-round schedule preview, "Up next" indicator, `+15s Rest`, `Skip Breathe`, per-round contraction tracking, and accidental Stop/Back confirmation
-- **Logbook & Backup**: History type/date filter chips, interactive 4-family heatmap (supporting 1–4 families per day), session notes & 1–5 relaxation ratings, session deletion, CSV export, JSON v2 export/restore, and Android share sheet
+- **Logbook & Backup**: History type/date filter chips, interactive 4-family heatmap (supporting 1–4 families per day), session notes & 1–5 relaxation ratings, session deletion, CSV export, JSON export/restore, and Android share sheet
 - 3-step first-run Dry-Land Safety & Onboarding guide with optional PB and difficulty setup
 
 ### Improvements & Fixes
 
 - Auto-configure tables across Easy / Classic / Hard tiers with O2 tables safely capped at 80% of PB, manual PB override, and preserved manual settings
-- Database v2 migration converting timestamps to local time and normalizing internal O2/CO2 keys
+- Local-time session timestamps and canonical O2/CO2 schema
 - Monotonic wall-clock timers with pause-excluded session durations and `<3s` accidental hold guard
 - Scoped-storage-safe Android export (`getExternalFilesDir`) and atomic writes
 

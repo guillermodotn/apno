@@ -82,11 +82,16 @@ Builder.load_string("""
         # Phase indicator
         Label:
             text: root.phase_text
-            font_size: sp(26)
+            font_size: sp(22) if len(root.phase_text) > 14 else sp(26)
             bold: True
             color: root.phase_color
             size_hint_y: None
-            height: dp(38)
+            height: dp(40)
+            text_size: self.width, None
+            halign: "center"
+            valign: "middle"
+            shorten: True
+            shorten_from: "right"
 
         RelativeLayout:
             id: chrono_area
@@ -433,7 +438,7 @@ class FreeScreen(Screen):
             self.alltime_best = self.elapsed_time
             self._update_alltime_best_display()
             prefs.refresh_from_new_pb()
-            summary_phase = "New All-Time Best!"
+            summary_phase = "New Personal Best!"
             summary_inst = f"Personal record: {format_mmss(self.elapsed_time)}!"
         elif is_new_session_best:
             summary_phase = "New Session Best!"
@@ -449,7 +454,12 @@ class FreeScreen(Screen):
 
         recovery_sec = int(prefs.get("recovery_duration", 0) or 0)
         if start_recovery and recovery_sec > 0 and not silent:
-            self._start_recovery(recovery_sec, summary_phase)
+            recovery_headline = (
+                summary_phase
+                if (is_new_alltime_best or is_new_session_best)
+                else "Recover"
+            )
+            self._start_recovery(recovery_sec, recovery_headline)
         else:
             self.phase = "ready"
             self.phase_text = summary_phase
@@ -465,7 +475,7 @@ class FreeScreen(Screen):
         self._countdown_duration = float(seconds)
         self._countdown_deadline = time.monotonic() + seconds
         self._last_countdown_sec = seconds + 1
-        self.phase_text = f"{headline} — Recover"
+        self.phase_text = headline
         self.instruction_text = (
             f"Held {format_mmss(self.elapsed_time)} — take 3-4 slow hook breaths"
         )

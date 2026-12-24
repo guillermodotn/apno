@@ -265,18 +265,13 @@ def export_sessions_csv() -> str:
     return filepath
 
 
-def _normalize_imported_session(raw: dict[str, Any], legacy_v1: bool) -> dict[str, Any]:
-    """Normalize a v1 or v2 exported session dict to canonical v2 keys."""
+def _normalize_imported_session(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize an exported session dict to canonical training type keys."""
     key = raw.get("training_type_key")
     display = raw.get("training_type", "")
 
     if key:
         ttype = str(key)
-        if legacy_v1:
-            if ttype == "o2":
-                ttype = "co2"
-            elif ttype == "co2":
-                ttype = "o2"
     else:
         ttype = _DISPLAY_TO_KEY.get(str(display), str(display).lower())
 
@@ -295,7 +290,7 @@ def _normalize_imported_session(raw: dict[str, Any], legacy_v1: bool) -> dict[st
 
 
 def import_sessions_json(filepath: str, mode: str = "merge") -> dict[str, int]:
-    """Import sessions (and custom tables) from a v1 or v2 Apno JSON export."""
+    """Import sessions (and custom tables) from an Apno JSON export."""
     try:
         with open(filepath, encoding="utf-8") as f:
             payload = json.load(f)
@@ -305,11 +300,8 @@ def import_sessions_json(filepath: str, mode: str = "merge") -> dict[str, int]:
     if not isinstance(payload, dict) or not isinstance(payload.get("sessions"), list):
         raise BackupImportError("File is not a valid Apno backup")
 
-    schema_ver = int(payload.get("schema_version", 1))
-    legacy_v1 = schema_ver < 2
-
     normalized = [
-        _normalize_imported_session(item, legacy_v1=legacy_v1)
+        _normalize_imported_session(item)
         for item in payload["sessions"]
         if isinstance(item, dict)
     ]

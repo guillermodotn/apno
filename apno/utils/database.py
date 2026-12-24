@@ -15,8 +15,8 @@ from kivy.utils import platform
 
 logger = logging.getLogger(__name__)
 
-# Bump when the schema changes and add a matching step to _migrate().
-SCHEMA_VERSION = 2
+# Bump when the schema changes post-1.0 and add a matching migration step.
+SCHEMA_VERSION = 1
 
 # Timestamps are stored as local wall-clock time so that date() grouping in SQL
 # agrees with datetime.now() comparisons in the UI (heatmap, streaks, history).
@@ -24,18 +24,6 @@ _NOW_LOCAL = "strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')"
 
 # Keep IN (...) clauses safely below SQLite's variable limit.
 _IN_CHUNK_SIZE = 500
-
-# Legacy v0/v1 settings keys had o2/co2 inverted relative to freediving terms.
-_V2_SETTINGS_RENAME: dict[str, str] = {
-    "o2_hold_time": "co2_hold_time",
-    "o2_initial_breathe": "co2_initial_breathe",
-    "o2_breathe_decrement": "co2_breathe_decrement",
-    "o2_rounds": "co2_rounds",
-    "co2_initial_hold": "o2_initial_hold",
-    "co2_hold_increment": "o2_hold_increment",
-    "co2_breathe_time": "o2_breathe_time",
-    "co2_rounds": "o2_rounds",
-}
 
 
 def get_data_dir() -> Path:
@@ -111,14 +99,8 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     return cursor.fetchone() is not None
 
 
-def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    """Check whether a column exists on the given table."""
-    cursor = conn.execute(f"PRAGMA table_info({table})")
-    return any(row["name"] == column for row in cursor.fetchall())
-
-
 def _create_schema(conn: sqlite3.Connection) -> None:
-    """Create the current (v2) schema if it is not already present."""
+    """Create the database schema if it is not already present."""
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS practice_sessions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -178,136 +160,34 @@ def _create_indexes(conn: sqlite3.Connection) -> None:
     """)
 
 
-def _rebuild_table(conn: sqlite3.Connection, name: str, columns: str) -> None:
-    """Recreate a table with the current schema, preserving its rows."""
-    conn.execute(f"ALTER TABLE {name} RENAME TO {name}_old")
-    _create_schema(conn)
-    conn.execute(f"INSERT INTO {name} ({columns}) SELECT {columns} FROM {name}_old")
-    conn.execute(f"DROP TABLE {name}_old")
-
-
-def _migrate_to_v1(conn: sqlite3.Connection) -> None:
-    """Convert UTC timestamps to local time and drop the unused scores table."""
-    conn.execute("""
-        UPDATE practice_sessions
-        SET completed_at = datetime(completed_at, 'localtime')
-        WHERE completed_at IS NOT NULL
-    """)
-    if _table_exists(conn, "contractions"):
-        conn.execute("""
-            UPDATE contractions
-            SET created_at = datetime(created_at, 'localtime')
-            WHERE created_at IS NOT NULL
-        """)
-
-    _rebuild_table(
-        conn,
-        name="practice_sessions",
-        columns=(
-            "id, training_type, completed_at, duration_seconds, "
-            "rounds_completed, parameters, completed"
-        ),
-    )
-    if _table_exists(conn, "contractions"):
-        _rebuild_table(
-            conn,
-            name="contractions",
-            columns="id, session_id, seconds_into_hold, created_at",
-        )
-
-    conn.execute("DROP INDEX IF EXISTS idx_scores_training_type")
-    conn.execute("DROP TABLE IF EXISTS scores")
-    conn.execute("DROP INDEX IF EXISTS idx_practice_sessions_training_type")
-    _create_indexes(conn)
-
-
-def _migrate_to_v2(conn: sqlite3.Connection) -> None:
-    """Fix inverted o2/co2 keys and add v2 columns and custom_tables."""
-    # 1. Swap legacy inverted 'o2' <-> 'co2' session types so internal keys
-    # match freediving terminology everywhere.
-    conn.execute(
-        "UPDATE practice_sessions SET training_type = '__v2_swap__' "
-        "WHERE training_type = 'o2'"
-    )
-    conn.execute(
-        "UPDATE practice_sessions SET training_type = 'o2' WHERE training_type = 'co2'"
-    )
-    conn.execute(
-        "UPDATE practice_sessions SET training_type = 'co2' "
-        "WHERE training_type = '__v2_swap__'"
-    )
-
-    # 2. Rename legacy inverted settings keys atomically in memory.
-    if _table_exists(conn, "settings"):
-        old_rows = {
-            row["key"]: row["value"]
-            for row in conn.execute("SELECT key, value FROM settings").fetchall()
-            if row["key"] in _V2_SETTINGS_RENAME
-        }
-        if old_rows:
-            conn.executemany(
-                "DELETE FROM settings WHERE key = ?",
-                [(k,) for k in old_rows],
-            )
-            conn.executemany(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
-                [(_V2_SETTINGS_RENAME[k], v) for k, v in old_rows.items()],
-            )
-
-    # 3. Add v2 columns when upgrading from an existing v1 database.
-    if not _column_exists(conn, "practice_sessions", "notes"):
-        conn.execute("ALTER TABLE practice_sessions ADD COLUMN notes TEXT")
-    if not _column_exists(conn, "practice_sessions", "rating"):
-        conn.execute("ALTER TABLE practice_sessions ADD COLUMN rating INTEGER")
-    if not _column_exists(conn, "practice_sessions", "table_name"):
-        conn.execute("ALTER TABLE practice_sessions ADD COLUMN table_name TEXT")
-    if _table_exists(conn, "contractions") and not _column_exists(
-        conn, "contractions", "round_number"
+def _drop_legacy_tables(conn: sqlite3.Connection) -> None:
+    """Drop pre-1.0 tables so an unversioned dev database starts clean."""
+    for table in (
+        "contractions",
+        "practice_sessions",
+        "settings",
+        "custom_tables",
+        "scores",
     ):
-        conn.execute(
-            "ALTER TABLE contractions "
-            "ADD COLUMN round_number INTEGER NOT NULL DEFAULT 1"
-        )
-
-    # 4. Ensure custom_tables and all indexes exist.
-    _create_schema(conn)
-
-
-def _migrate(conn: sqlite3.Connection) -> None:
-    """Apply pending schema migrations to an existing database."""
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version >= SCHEMA_VERSION:
-        return
-
-    logger.info("Migrating database from version %s to %s", version, SCHEMA_VERSION)
-    if version < 1:
-        _migrate_to_v1(conn)
-    if version < 2:
-        _migrate_to_v2(conn)
-
-    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def init_db() -> None:
-    """Create the schema and run any pending migrations.
+    """Create the schema (resetting any unversioned pre-1.0 database).
 
     Called once at app startup. Raises on failure so the caller can decide how
     to surface the error.
     """
     with connection() as conn:
-        is_new_database = not _table_exists(conn, "practice_sessions")
-        try:
-            conn.execute("PRAGMA foreign_keys = OFF")
-            conn.execute("PRAGMA legacy_alter_table = ON")
-            with conn:
-                _create_schema(conn)
-                if is_new_database:
-                    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-                else:
-                    _migrate(conn)
-        finally:
-            conn.execute("PRAGMA legacy_alter_table = OFF")
-            conn.execute("PRAGMA foreign_keys = ON")
+        is_new = not _table_exists(conn, "practice_sessions")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        with conn:
+            if not is_new and version == 0:
+                logger.info("Resetting unversioned pre-1.0 database")
+                _drop_legacy_tables(conn)
+            _create_schema(conn)
+            if version < SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def _parse_parameters(raw: str | None) -> dict | None:

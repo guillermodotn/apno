@@ -1,4 +1,4 @@
-"""Tests for JSON/CSV export and v1/v2 backup import utilities."""
+"""Tests for JSON/CSV export and backup import utilities."""
 
 import csv
 import json
@@ -41,7 +41,7 @@ class TestExportJson:
         assert os.path.exists(filepath)
         assert filepath.endswith(".json")
 
-    def test_json_structure_v2(self, tmp_db, tmp_path, monkeypatch):
+    def test_json_structure(self, tmp_db, tmp_path, monkeypatch):
         monkeypatch.setenv("APNO_DEV", "1")
         monkeypatch.chdir(tmp_path)
 
@@ -143,7 +143,7 @@ class TestExportCsv:
 
 
 class TestImportRestore:
-    def test_round_trip_v2_backup_and_deduplicates_on_merge(
+    def test_round_trip_backup_and_deduplicates_on_merge(
         self, tmp_db, tmp_path, monkeypatch
     ):
         monkeypatch.setenv("APNO_DEV", "1")
@@ -185,46 +185,6 @@ class TestImportRestore:
         assert sessions[0]["rating"] == 5
         assert len(get_contractions_for_session(sessions[0]["id"])) == 1
         assert len(get_custom_tables()) == 1
-
-    def test_imports_legacy_v1_backup_and_unswaps_o2_co2(self, tmp_db, tmp_path):
-        legacy_file = tmp_path / "legacy.json"
-        legacy_file.write_text(
-            json.dumps(
-                {
-                    "app": "Apno",
-                    "version": "0.3.1",
-                    "sessions": [
-                        {
-                            "training_type": "CO2 Table",
-                            "training_type_key": "o2",
-                            "date": "2026-04-01 09:00:00",
-                            "duration_seconds": 600.0,
-                            "rounds_completed": 8,
-                            "completed": True,
-                            "parameters": {"hold_time": 60},
-                            "contractions": [],
-                        },
-                        {
-                            "training_type": "O2 Table",
-                            "training_type_key": "co2",
-                            "date": "2026-04-02 09:00:00",
-                            "duration_seconds": 700.0,
-                            "rounds_completed": 6,
-                            "completed": True,
-                            "parameters": {"initial_hold_time": 30},
-                            "contractions": [],
-                        },
-                    ],
-                }
-            )
-        )
-
-        res = import_sessions_json(str(legacy_file), mode="merge")
-        assert res["imported"] == 2
-        sessions = get_practice_sessions()
-        by_dur = {s["duration_seconds"]: s["training_type"] for s in sessions}
-        assert by_dur[600.0] == "co2"
-        assert by_dur[700.0] == "o2"
 
     def test_rejects_invalid_backup_file(self, tmp_db, tmp_path):
         bad = tmp_path / "bad.json"

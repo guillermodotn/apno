@@ -1,7 +1,7 @@
 """Tests for the database layer."""
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -367,17 +367,15 @@ class TestCorruptData:
         assert get_session_by_id(session_id)["parameters"] == {}
 
 
-def _create_legacy_database(path, utc_timestamp):
-    """Build a 0.3.1-era database: UTC timestamps, scores table, no version."""
+def _create_legacy_database(path):
+    """Build an unversioned pre-1.0 database (user_version=0, legacy tables)."""
     conn = sqlite3.connect(str(path))
     conn.executescript("""
         CREATE TABLE scores (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             training_type TEXT NOT NULL,
-            score REAL NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            score REAL NOT NULL
         );
-        CREATE INDEX idx_scores_training_type ON scores (training_type);
         CREATE TABLE practice_sessions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             training_type TEXT NOT NULL,
@@ -387,81 +385,30 @@ def _create_legacy_database(path, utc_timestamp):
             parameters TEXT,
             completed INTEGER DEFAULT 1
         );
-        CREATE INDEX idx_practice_sessions_training_type
-            ON practice_sessions (training_type);
         CREATE TABLE contractions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             session_id INTEGER NOT NULL,
             seconds_into_hold REAL NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (session_id) REFERENCES practice_sessions (id)
                 ON DELETE CASCADE
         );
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     """)
     conn.execute(
-        """
-        INSERT INTO practice_sessions
-        (training_type, completed_at, duration_seconds, rounds_completed, completed)
-        VALUES ('free', ?, 95.0, 1, 1)
-        """,
-        (utc_timestamp,),
-    )
-    conn.execute(
-        "INSERT INTO contractions (session_id, seconds_into_hold, created_at) "
-        "VALUES (1, 30.0, ?)",
-        (utc_timestamp,),
+        "INSERT INTO practice_sessions (training_type, duration_seconds) "
+        "VALUES ('free', 95.0)"
     )
     conn.commit()
     conn.close()
 
 
-class TestMigration:
-    UTC_TIMESTAMP = "2026-01-15 23:30:00"
-
-    def _expected_local(self):
-        utc = datetime.fromisoformat(self.UTC_TIMESTAMP).replace(tzinfo=UTC)
-        return utc.astimezone().replace(tzinfo=None)
-
-    def test_converts_existing_timestamps_to_local_time(self, data_dir):
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-
-        init_db()
-
-        stored = get_practice_sessions(limit=1)[0]["completed_at"]
-        assert datetime.fromisoformat(stored) == self._expected_local()
-
-    def test_preserves_session_data(self, data_dir):
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-
-        init_db()
-
-        session = get_practice_sessions(limit=1)[0]
-        assert session["training_type"] == "free"
-        assert session["duration_seconds"] == 95.0
-        assert session["rounds_completed"] == 1
-        assert get_contraction_count_for_session(session["id"]) == 1
-
-    def test_new_rows_use_local_time_after_migration(self, data_dir):
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-        init_db()
-
-        # Insert without completed_at to exercise the rebuilt column default.
+class TestSchema:
+    def test_fresh_database_is_marked_current(self, tmp_db):
+        assert SCHEMA_VERSION == 1
         with connection() as conn:
-            conn.execute(
-                "INSERT INTO practice_sessions (training_type, duration_seconds) "
-                "VALUES ('free', 10.0)"
-            )
-            conn.commit()
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
 
-        newest = get_practice_sessions(limit=1)[0]
-        assert newest["completed_at"].startswith(datetime.now().date().isoformat())
-
-    def test_drops_the_unused_scores_table(self, data_dir):
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-
-        init_db()
-
+    def test_creates_expected_tables_and_indexes(self, tmp_db):
         with connection() as conn:
             tables = {
                 row[0]
@@ -469,62 +416,23 @@ class TestMigration:
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
-        assert "scores" not in tables
-        assert {"practice_sessions", "contractions", "settings"} <= tables
-
-    def test_records_the_schema_version(self, data_dir):
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-
-        init_db()
-
-        with connection() as conn:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
-
-    def test_is_not_repeated_on_the_next_launch(self, data_dir):
-        """Running the migration twice would shift timestamps a second time."""
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-
-        init_db()
-        init_db()
-
-        stored = get_practice_sessions(limit=1)[0]["completed_at"]
-        assert datetime.fromisoformat(stored) == self._expected_local()
-
-    def test_foreign_keys_still_cascade_after_rebuild(self, data_dir):
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-        init_db()
-
-        session = get_practice_sessions(limit=1)[0]
-        with connection() as conn:
-            conn.execute("DELETE FROM practice_sessions WHERE id = ?", (session["id"],))
-            conn.commit()
-
-        assert get_contractions_for_session(session["id"]) == []
-
-    def test_indexes_survive_the_table_rebuild(self, data_dir):
-        """Renaming a table moves its indexes, so they must be recreated."""
-        _create_legacy_database(data_dir / "apno.db", self.UTC_TIMESTAMP)
-
-        init_db()
-
-        with connection() as conn:
             indexes = {
                 row[0]
                 for row in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'index'"
                 )
             }
-            leftovers = [
-                row[0]
-                for row in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE name LIKE '%_old'"
-                )
-            ]
 
+        assert {
+            "practice_sessions",
+            "contractions",
+            "settings",
+            "custom_tables",
+        } <= tables
+        assert "scores" not in tables
         assert "idx_practice_sessions_type_completed_at" in indexes
         assert "idx_practice_sessions_completed_at" in indexes
         assert "idx_contractions_session_id" in indexes
-        assert leftovers == []
 
     def test_history_query_uses_the_composite_index(self, tmp_db):
         with connection() as conn:
@@ -539,9 +447,29 @@ class TestMigration:
         detail = " ".join(row["detail"] for row in plan)
         assert "idx_practice_sessions_type_completed_at" in detail
 
-    def test_fresh_database_is_marked_current(self, tmp_db):
+    def test_resets_unversioned_pre_1_0_database_cleanly(self, data_dir):
+        _create_legacy_database(data_dir / "apno.db")
+
+        init_db()
+
         with connection() as conn:
             assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+        assert "scores" not in tables
+        assert "custom_tables" in tables
+        assert get_practice_sessions(limit=10) == []
+
+        # New schema columns (notes, rating, round_number) work immediately.
+        sid = save_practice_session(
+            training_type="free", duration_seconds=90.0, notes="Clean start", rating=5
+        )
+        save_contraction(sid, 45.0, round_number=1)
+        assert get_session_by_id(sid)["notes"] == "Clean start"
 
 
 class TestStreakData:
@@ -582,53 +510,7 @@ class TestStreakData:
         assert get_training_types_by_date(days=30) == {}
 
 
-class TestV2FeaturesAndMigration:
-    def test_v0_to_v2_swaps_legacy_o2_co2_types_and_settings(self, data_dir):
-        import sqlite3
-
-        from apno.utils.database import load_settings
-
-        db_path = data_dir / "apno.db"
-        _create_legacy_database(db_path, "2026-01-15 23:30:00")
-        conn = sqlite3.connect(str(db_path))
-        conn.execute(
-            "INSERT INTO practice_sessions "
-            "(training_type, duration_seconds, completed) VALUES ('o2', 600.0, 1)"
-        )
-        conn.execute(
-            "INSERT INTO practice_sessions "
-            "(training_type, duration_seconds, completed) VALUES ('co2', 700.0, 1)"
-        )
-        conn.executemany(
-            "INSERT INTO settings (key, value) VALUES (?, ?)",
-            [
-                ("o2_hold_time", "75"),
-                ("o2_rounds", "8"),
-                ("co2_initial_hold", "40"),
-                ("co2_rounds", "6"),
-            ],
-        )
-        conn.commit()
-        conn.close()
-
-        init_db()
-
-        by_dur = {
-            s["duration_seconds"]: s["training_type"]
-            for s in get_practice_sessions(limit=10)
-        }
-        assert by_dur[600.0] == "co2"
-        assert by_dur[700.0] == "o2"
-        assert by_dur[95.0] == "free"
-
-        settings = load_settings()
-        assert settings["co2_hold_time"] == "75"
-        assert settings["co2_rounds"] == "8"
-        assert settings["o2_initial_hold"] == "40"
-        assert settings["o2_rounds"] == "6"
-        assert "o2_hold_time" not in settings
-        assert "co2_initial_hold" not in settings
-
+class TestMetadataAndCustomTables:
     def test_notes_rating_and_delete_cascade(self, tmp_db):
         from apno.utils.database import (
             delete_practice_session,

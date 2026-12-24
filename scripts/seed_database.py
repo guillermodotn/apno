@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Populate the database with realistic v2 sample training sessions.
+"""Populate the database with realistic sample training sessions.
 
 Usage:
     uv run --env-file .env.development python scripts/seed_database.py
@@ -24,7 +24,7 @@ from apno.utils.database import get_connection, init_db, save_settings  # noqa: 
 
 
 def seed_database(days: int = 30, seed: int = 42, clear: bool = False):
-    """Insert sample v2 training sessions across Free, CO2, O2, Wonka, and NC."""
+    """Insert sample training sessions across Free, CO2, O2, Wonka, and NC."""
     init_db()
     conn = get_connection()
 
